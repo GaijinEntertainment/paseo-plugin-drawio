@@ -4,4 +4,5 @@ export const useFileText = () => ({ status: "loading" });
 export class PluginFileDeletedError extends Error {}
 export const Markdown = () => null;
 export const Loading = () => null;
+export const HtmlFrame = () => null;
 export const StreamedText = () => null;

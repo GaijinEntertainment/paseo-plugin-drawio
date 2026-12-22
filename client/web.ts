@@ -155,7 +155,7 @@ if(typeof ResizeObserver!=="undefined"){
 })();</script></body></html>`;
 }
 
-function toFrameEvent(data: unknown, nonce: string): FrameEvent | null {
+export function toFrameEvent(data: unknown, nonce: string): FrameEvent | null {
   if (!data || typeof data !== "object") return null;
   const message = data as { channel?: unknown; nonce?: unknown; type?: unknown; detail?: Record<string, unknown> };
   if (message.channel !== FRAME_CHANNEL || message.nonce !== nonce) return null;
@@ -175,7 +175,7 @@ export interface MountFrameOptions extends Omit<FrameHtmlOptions, "nonce"> {
   onEvent(event: FrameEvent): void;
 }
 
-function makeNonce(): string {
+export function makeNonce(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 

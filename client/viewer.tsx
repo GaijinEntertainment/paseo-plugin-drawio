@@ -1,5 +1,6 @@
 import type { PluginTheme, RpcOutput } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
+import { HtmlFrame } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
@@ -7,8 +8,21 @@ import { MAX_DIAGRAM_CHARS, VIEWER_VERSION } from "../shared/constants";
 import { prepareSourceRpc, viewerAssetRpc } from "../shared/contracts";
 import { classifyDiagramXml, hasDoctype, type DiagramCheck } from "../shared/diagram";
 import { frameBudget } from "./frame-budget";
+import { selectViewerSurface, type ViewerSurface } from "./surface";
 import { isDarkTheme } from "./theme";
-import { mountFrame, type FrameEvent } from "./web";
+import { buildFrameHtml, makeNonce, mountFrame, toFrameEvent, type FrameEvent } from "./web";
+
+// Paseo apps before 0.20.0 do not export HtmlFrame; keep the native notice there.
+const HostHtmlFrame = HtmlFrame as typeof HtmlFrame | undefined;
+
+function currentViewerSurface(): ViewerSurface {
+  return selectViewerSurface(Platform.OS, HostHtmlFrame !== undefined);
+}
+
+/** Whether this client can render a diagram: web, or a native app that provides HtmlFrame. */
+export function viewerAvailable(): boolean {
+  return currentViewerSurface() !== "notice";
+}
 
 /** The pinned viewer, fetched once per client session and kept for its lifetime. */
 export function useViewerAsset() {
@@ -35,8 +49,8 @@ export interface DrawioViewerProps {
 type RenderState = { status: "rendering" } | { status: "rendered"; pages: number } | { status: "error"; message: string };
 
 export function DrawioViewer(props: DrawioViewerProps) {
-  // The platform is fixed for the app's lifetime, so this branch never changes the hook order.
-  if (Platform.OS !== "web") return <NativeNotice theme={props.theme} xml={props.xml} />;
+  // The platform and the plugin SDK are fixed for the app's lifetime, so this branch never changes the hook order.
+  if (currentViewerSurface() === "notice") return <NativeNotice theme={props.theme} xml={props.xml} />;
   return <CheckedViewer {...props} />;
 }
 
@@ -98,6 +112,7 @@ function ClassifiedViewer({ xml, theme, compact, variant, check: given }: Drawio
 }
 
 function WebViewer({ xml, theme, compact, variant }: DrawioViewerProps) {
+  const surface = currentViewerSurface();
   const asset = useViewerAsset();
   const frameId = useId();
   const pinned = variant === "panel";
@@ -107,6 +122,9 @@ function WebViewer({ xml, theme, compact, variant }: DrawioViewerProps) {
   const hostRef = useRef<View>(null);
   const dark = isDarkTheme(theme);
   const source = asset.data?.source;
+  const nonceRef = useRef<string | null>(null);
+  if (nonceRef.current === null) nonceRef.current = makeNonce();
+  const nonce = nonceRef.current;
 
   const claim = () =>
     setFrame(frameBudget.acquire(frameId, { pinned, onEvict: () => setFrame("evicted") }) ? "active" : "refused");
@@ -116,9 +134,38 @@ function WebViewer({ xml, theme, compact, variant }: DrawioViewerProps) {
     return () => frameBudget.release(frameId);
   }, [frameId, pinned]);
 
+  const frameHtml = useMemo(
+    () =>
+      surface === "frame" && source
+        ? buildFrameHtml({
+            viewerSource: source,
+            xml,
+            nonce,
+            dark,
+            background: theme.colors.surface0,
+            foreground: theme.colors.foreground,
+            fill: variant === "panel",
+          })
+        : null,
+    [surface, source, xml, nonce, dark, theme.colors.surface0, theme.colors.foreground, variant],
+  );
+
+  const failRender = (message: string) =>
+    setRender((current) => (current.status === "error" ? current : { status: "error", message }));
+
+  const handleFrameEvent = (event: FrameEvent) => {
+    if (event.type === "rendered") {
+      setRender({ status: "rendered", pages: event.pages });
+      frameBudget.touch(frameId);
+    } else if (event.type === "error") {
+      failRender(event.message);
+    }
+  };
+
   useEffect(() => {
     if (frame !== "active" || !source) return;
     setRender({ status: "rendering" });
+    if (surface !== "browser") return;
     return mountFrame(hostRef.current, {
       viewerSource: source,
       xml,
@@ -128,16 +175,9 @@ function WebViewer({ xml, theme, compact, variant }: DrawioViewerProps) {
       fill: variant === "panel",
       minHeight: compact ? 160 : 200,
       maxHeight: compact ? 480 : 720,
-      onEvent(event: FrameEvent) {
-        if (event.type === "rendered") {
-          setRender({ status: "rendered", pages: event.pages });
-          frameBudget.touch(frameId);
-        } else if (event.type === "error") {
-          setRender({ status: "error", message: event.message });
-        }
-      },
+      onEvent: handleFrameEvent,
     });
-  }, [frame, source, xml, dark, theme.colors.surface0, theme.colors.foreground, variant, compact, frameId]);
+  }, [frame, source, surface, xml, dark, theme.colors.surface0, theme.colors.foreground, variant, compact, frameId]);
 
   if (asset.isPending) return <Notice theme={theme} tone="muted" text="Loading the draw.io viewer…" />;
   if (asset.isError) {
@@ -159,6 +199,41 @@ function WebViewer({ xml, theme, compact, variant }: DrawioViewerProps) {
       <Notice theme={theme} tone="muted" text="Too many draw.io file tabs are open to show this diagram. Close one, then try again.">
         <Action theme={theme} label="Try again" onPress={claim} />
       </Notice>
+    );
+  }
+  if (surface === "frame" && HostHtmlFrame) {
+    const inlineHeight = compact ? { min: 160, max: 480 } : { min: 200, max: 720 };
+    return (
+      <View style={{ flex: variant === "panel" ? 1 : undefined, gap: 4 }}>
+        {render.status === "error" ? <Notice theme={theme} tone="danger" text={render.message} /> : null}
+        {render.status === "rendering" ? (
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>Rendering diagram…</Text>
+        ) : null}
+        {frame === "active" && frameHtml ? (
+          <View
+            style={{
+              flex: variant === "panel" ? 1 : undefined,
+              minHeight: variant === "panel" ? 0 : undefined,
+              borderRadius: 6,
+              borderWidth: variant === "inline" ? 1 : 0,
+              borderColor: theme.colors.border,
+              overflow: "hidden",
+              backgroundColor: theme.colors.surface0,
+            }}
+          >
+            <HostHtmlFrame
+              html={frameHtml}
+              fill={variant === "panel"}
+              autoHeight={variant === "panel" ? undefined : inlineHeight}
+              onMessage={(message) => {
+                const event = toFrameEvent(message, nonce);
+                if (event) handleFrameEvent(event);
+              }}
+              onError={(error) => failRender(error.message)}
+            />
+          </View>
+        ) : null}
+      </View>
     );
   }
   return (

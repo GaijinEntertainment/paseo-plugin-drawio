@@ -35,8 +35,9 @@ are never loaded; such diagrams show a notice instead.
   [repository setup instructions](https://github.com/GaijinEntertainment/paseo-plugin-drawio#install-from-github).
   Without dependencies, agents get no draw.io tools; without ELK, layout is skipped with a note
   while repair, normalization, label fitting and routing still run.
-- Rendering runs in the desktop app and in web browsers. iOS and Android clients show a notice
-  instead of the diagram.
+- Rendering runs in the desktop app and in web browsers, and in iOS and Android clients through
+  Paseo's HtmlFrame on Paseo 0.20.0 or later. Older native clients show a notice instead of the
+  diagram.
 - The Tool Server is added for `claude`, `codex` and `opencode` agents. Other providers still get
   diagram rendering and `/drawio`, but no draw.io tools.
 

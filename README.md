@@ -15,7 +15,7 @@ View draw.io diagrams in Paseo file tabs and agent replies. Ask your agent to cr
 
 ## Requirements
 
-Paseo 0.15.0 or later on the daemon and client, with plugins enabled. Rendering works in the desktop app and web browsers; native iOS and Android clients show a notice instead. Tool integration requires a supported agent provider and Node.js/npm on the daemon's path.
+Paseo 0.15.0 or later on the daemon and client, with plugins enabled. Rendering works in the desktop app and web browsers, and in native iOS and Android clients on Paseo 0.20.0 or later; older native clients show a notice instead. Tool integration requires a supported agent provider and Node.js/npm on the daemon's path.
 
 ## Install from GitHub
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { buildFrameHtml, FRAME_CSP } from "../../client/web";
+import { buildFrameHtml, FRAME_CHANNEL, FRAME_CSP, toFrameEvent } from "../../client/web";
 
 const base = { viewerSource: "/*viewer*/", xml: "<mxfile/>", nonce: "n1", dark: false, background: "#ffffff", foreground: "#111111", fill: false };
 
@@ -69,6 +69,13 @@ describe("viewer frame document", () => {
     assert.ok(changed >= 0);
     // Escaping must only touch sequences that would end the script element early.
     assert.equal(embedded.replace(/<\\\/(script)/gi, "</$1").replace(/<\\!--/g, "<!--"), viewer);
+  });
+
+  it("accepts viewer messages only for this frame channel and mount nonce", () => {
+    const rendered = { channel: FRAME_CHANNEL, nonce: "n1", type: "rendered", detail: { pages: 2 } };
+    assert.deepEqual(toFrameEvent(rendered, "n1"), { type: "rendered", pages: 2 });
+    assert.equal(toFrameEvent(rendered, "n2"), null);
+    assert.equal(toFrameEvent({ ...rendered, channel: "other" }, "n1"), null);
   });
 
   it("checks the expanded size on the browser's own parse before any viewer is created", () => {
